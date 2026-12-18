@@ -1,0 +1,41 @@
+// E2E: perjalanan admin (kelola kamar dan booking)
+const { test, expect } = require('@playwright/test')
+const { resetDb, getBooking, getRoom, insertBooking, q } = require('../helpers/db')
+const { sessionAs } = require('../helpers/browser')
+
+test.beforeEach(async ({ context }) => { await resetDb(); await sessionAs(context, 'admin') })
+
+test('E2E-18 admin menambah kamar baru dan kamar muncul di katalog', async ({ page }) => {
+  await page.goto('/dashboard?tab=rooms')
+  await page.getByRole('button', { name: 'Tambah Kamar' }).click()
+  await page.getByPlaceholder('Contoh: Kamar A3').fill('Kamar VIP')
+  await page.locator('form input[type=number]').nth(0).fill('900000')
+  await page.locator('form input[type=number]').nth(1).fill('4')
+  await page.locator('form input[type=number]').nth(2).fill('4')
+  await page.getByPlaceholder('Contoh: 3x4 m').fill('4x4 m')
+  await page.getByRole('button', { name: 'Simpan' }).click()
+  await expect(page.getByText('Kamar berhasil ditambahkan!')).toBeVisible()
+  await page.goto('/rooms')
+  const kartu = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Kamar VIP', exact: true }) })
+  await expect(kartu).toContainText('Rp 900.000')
+  await expect(kartu).toContainText('4 kamar tersedia')
+})
+
+test('E2E-19 admin mengubah harga kamar dan harga baru tersimpan', async ({ page }) => {
+  await page.goto('/dashboard?tab=rooms')
+  await page.getByRole('button', { name: 'Edit Kamar' }).first().click()
+  const nama = await page.getByPlaceholder('Contoh: Kamar A3').inputValue()
+  await page.locator('form input[type=number]').nth(0).fill('575000')
+  await page.getByRole('button', { name: 'Simpan' }).click()
+  await expect(page.getByText('Informasi kamar diperbarui!')).toBeVisible()
+  expect((await q('select price from rooms where name=$1', [nama]))[0].price).toBe('575000.00')
+})
+
+test('E2E-20 admin menyetujui perpanjangan sewa dari tab Booking', async ({ page }) => {
+  const id = await insertBooking({ user: 'tenant', status: 'accepted' })
+  await q('update bookings set renewal_requested=true, renewal_months=2 where id=$1', [id])
+  await page.goto('/dashboard?tab=bookings')
+  await page.getByRole('button', { name: /Setuju/ }).first().click()
+  await expect(page.getByText('Perpanjangan sewa disetujui!')).toBeVisible()
+  expect(await getBooking(id)).toEqual(expect.objectContaining({ duration_months: 3, total_price: '1500000.00', renewal_requested: false }))
+})
